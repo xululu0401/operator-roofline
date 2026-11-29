@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>算子屋顶图</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; background: #eef1f4; color: #1b2430; line-height: 1.6; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 20px 14px 40px; }
+  h1 { font-size: 26px; letter-spacing: 1px; }
+  .lead { color: #4a5563; font-size: 14px; margin: 4px 0 14px; }
+  .card { background: #fff; border-radius: 8px; padding: 14px; border: 1px solid #d3dae2; margin-bottom: 14px; min-width: 0; }
+  .card h2 { font-size: 15px; font-weight: 600; margin-bottom: 8px; overflow-wrap: anywhere; }
+  .hw { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .hw label, .op label { font-size: 12px; color: #5b6775; display: block; line-height: 1.35; overflow-wrap: anywhere; }
+  input, select { font: inherit; font-size: 15px; width: 100%; min-width: 0; padding: 5px 7px; border: 1px solid #c2cbd5; border-radius: 5px; background: #fff; color: #1b2430; font-variant-numeric: tabular-nums; }
+  .bad { border-color: #d6453b !important; background: #fdeeed !important; }
+  .ops { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+  .op { display: grid; grid-template-columns: 1.6fr 0.9fr 1fr 1fr 1fr 0.9fr auto; gap: 6px; align-items: end; padding: 8px; border: 1px solid #e1e6ec; border-radius: 6px; background: #f8fafb; }
+  .op > div { min-width: 0; }
+  .op .x { padding: 5px 8px; background: #fff; color: #8c1d16; border-color: #e3b5b1; }
+  button { font: inherit; font-size: 13px; padding: 6px 11px; border-radius: 6px; border: 1px solid #23415f; background: #23415f; color: #fff; cursor: pointer; }
+  button.ghost { background: #fff; color: #23415f; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
+  .err { display: none; background: #fdeeed; border: 1px solid #ecb8b3; color: #8c1d16; border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; overflow-wrap: anywhere; }
+  .muted { color: #5f6b78; font-size: 12px; overflow-wrap: anywhere; }
+  /* 诊断单 */
+  .report { border-top: 6px solid #23415f; }
+  .stamp { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px; margin-bottom: 6px; color: #fff; }
+  .stamp.mem, .stamp.mixmem { background: #b5522b; } .stamp.comp, .stamp.mixcomp { background: #2b6cb5; }
+  #big { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+  #facts { margin: 10px 0 0 18px; font-size: 13px; } #facts li { margin: 3px 0; overflow-wrap: anywhere; }
+  .chart svg { display: block; width: 100%; height: auto; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: #4a5563; margin-top: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+  .tbl { overflow-x: auto; } table.t { border-collapse: collapse; width: 100%; font-size: 13px; min-width: 760px; font-variant-numeric: tabular-nums; }
+  table.t th, table.t td { border-bottom: 1px solid #e6eaef; padding: 5px 6px; text-align: right; white-space: nowrap; }
+  table.t th:first-child, table.t td:first-child { text-align: left; white-space: normal; overflow-wrap: anywhere; min-width: 110px; max-width: 180px; }
+  table.t th { font-weight: 500; color: #5f6b78; white-space: normal; }
+  td.mem { color: #b5522b; font-weight: 600; } td.comp { color: #2b6cb5; font-weight: 600; }
+  .bar { height: 10px; background: #e6eaef; border-radius: 5px; overflow: hidden; min-width: 60px; } .bar i { display: block; height: 100%; }
+  .sug { display: flex; gap: 8px; align-items: center; margin: 6px 0; font-size: 13px; } .sug span { flex: 1; min-width: 0; overflow-wrap: anywhere; } .sug button { flex: none; }
+  @media (max-width: 760px) {
+    h1 { font-size: 22px; } .hw { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .hw > div:last-child { grid-column: 1 / -1; }
+    .op { grid-template-columns: repeat(3, minmax(0, 1fr)); } .op > div:first-child { grid-column: 1 / 3; } .op .x { grid-column: 3; justify-self: end; }
+    table.t { min-width: 0; font-size: 12px; } table.t th, table.t td { padding: 4px 3px; white-space: normal; } table.t .wide { display: none; } table.t td.mem, table.t td.comp { white-space: nowrap; } .bar { min-width: 36px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>算子屋顶图</h1>
+  <p class="lead">同一张卡，有的算子再怎么优化也快不了，因为它卡在显存带宽上，算力根本用不满。填上卡的峰值算力、显存带宽和一串算子的规模，看每个算子卡在算力还是带宽、理论最快多快、实测离天花板多远，以及改哪一处才真有用。</p>
+
+  <div class="card">
+    <h2>这张卡</h2>
+    <div class="hw">
+      <div><label for="peak">峰值算力（TFLOPS，每秒万亿次运算）</label><input id="peak" inputmode="decimal"></div>
+      <div><label for="bw">显存带宽（TB/s）</label><input id="bw" inputmode="decimal"></div>
+      <div><label for="eb">每个数占几字节</label><select id="eb"></select></div>
+    </div>
+    <h2 style="margin-top:14px">这串算子</h2>
+    <div class="ops" id="ops"></div>
+    <div class="row"><button type="button" class="ghost" id="addOp">+ 加一个算子</button><span class="muted" id="opCount"></span></div>
+    <div class="row" id="presets"></div>
+    <p class="muted" style="margin-top:8px">默认数字是虚构的：一张峰值 400 TFLOPS、带宽 2 TB/s 的卡，跑一个虚构模型某一层，一次只出 8 个词。不代表任何真实芯片或模型。峰值算力要填和数据类型对应的那一档（比如 FP16 的峰值）。「实测」可以空着；填了就看实际跑到天花板的几成。</p>
+  </div>
+
+  <div class="err" id="error"></div>
+
+  <div id="out">
+    <div class="card report">
+      <span class="stamp" id="stamp"></span>
+      <div id="big"></div>
+      <ul id="facts"></ul>
+    </div>
+
+    <div class="card">
+      <h2>屋顶图</h2>
+      <div class="chart" id="chart"></div>
+      <div class="legend"><span><i style="background:#b5522b"></i>卡带宽</span><span><i style="background:#2b6cb5"></i>卡算力</span><span><i style="background:#fff;border:2px solid #1b2430"></i>实测跑到的位置</span></div>
+      <p class="muted" style="margin-top:6px">横轴是计算强度（每搬 1 字节做几次运算），纵轴是能跑到的速度，两个轴都是对数刻度。斜着的一段是带宽限制，平的一段是算力限制，折角就是拐点。点在斜坡下面的算子，想快只能少搬数据或者多复用。</p>
+    </div>
+
+    <div class="card">
+      <h2>逐个诊断</h2>
+      <div class="tbl"><table class="t" id="tbl"></table></div>
+      <p class="muted" style="margin-top:6px">条形是这个算子占整串理论耗时的比例。搬运量按每块数据只进出显存一次估，是下限，所以「理论最短」是天花板，真实跑只会更慢。</p>
+    </div>
+
+    <div class="card" id="sugCard">
+      <h2>处方（点了直接改上面的数）</h2>
+      <div id="sugs"></div>
+    </div>
+
+    <div class="card">
+      <h2>带走</h2>
+      <div class="row">
+        <button id="dlPNG">诊断卡 PNG</button><button id="dlCSV" class="ghost">逐个诊断 CSV</button><button id="dlMD" class="ghost">说明 MD</button><button id="dlJSON" class="ghost">备份 JSON</button>
+        <button id="reset" class="ghost">恢复默认</button>
+      </div>
+      <p class="muted" style="margin-top:8px">填的内容只存在这台设备的浏览器里，刷新后还在；不会上传。</p>
+    </div>
+
+    <div class="card">
+      <h2>这页怎么算的、不管什么</h2>
+      <p class="muted">屋顶线模型：计算强度 = 运算量 ÷ 搬运量。拐点 = 峰值算力 ÷ 带宽。能跑到的速度 = min(峰值算力, 计算强度 × 带宽)；理论最短耗时 = max(运算量 ÷ 峰值算力, 搬运量 ÷ 带宽)。<br>矩阵乘（M×K 乘 K×N）：运算量 2MNK，搬运量 (MK + KN + MN) × 每个数字节。逐元素：运算量 = 元素数 × 每元素运算次数，搬运量 = (读入份数 + 写出 1 份) × 元素数 × 字节。自定义：直接填 GFLOP（十亿次）和 MB（百万字节）。<br>不管的：缓存命中（实际搬运可能更少）、内核启动开销、算子之间合并、多卡通信、峰值能不能真跑到。这是估算天花板的草稿，不评价任何真实芯片。</p>
+    </div>
+  </div>
+</div>
+
+  <script>
+/* 算子屋顶图 · 计算核心（浏览器挂 window.AppCore，Node 用 module.exports）
+ * 问题：一张卡的峰值算力 P（TFLOPS）和显存带宽 B（TB/s）已知，一串算子各自是卡在算力还是卡在带宽？
+ *       理论上最快多快、实测离天花板多远、改什么才有用？
+ * 模型（屋顶线 / Roofline）：
+ *   每个算子：运算量 F（次浮点运算）、搬运量 Q（字节，进出显存）。计算强度 I = F / Q（次/字节）。
+ *   拐点 I* = P / B。I < I* 卡带宽，I ≥ I* 卡算力。
+ *   能达到的速度上限 = min(P, I × B)；理论最短耗时 = max(F / P, Q / B)。
+ *   矩阵乘 M×K 乘 K×N：F = 2MNK，Q = (MK + KN + MN) × 每个数的字节（三块矩阵各进出一次，是搬运量的下限）。
+ *   逐元素：F = 元素数 × 每元素运算次数，Q = (读入份数 + 1 份写出) × 元素数 × 字节。
+ *   自定义：直接填 GFLOP 与 MB（1 GFLOP = 1e9 次，1 MB = 1e6 字节）。
+ *   矩阵乘要到拐点的最小 M：2MNK ≥ I*·e·(MK + KN + MN) ⇔ M·(2NK − I*·e·(K+N)) ≥ I*·e·KN，
+ *     括号 ≤ 0 时 M 再大也到不了（N、K 太小）。
+ * 默认数据是虚构的，不代表任何真实芯片或模型。 */
+(function (root) {
+  'use strict';
+  const MAXOPS = 12;
+  const TYPES = { mm: '矩阵乘', ew: '逐元素', cu: '自定义' };
+  /* 每种类型三个参数：[标签, 单位, 下限, 上限, 必须整数] */
+  const PARAMS = {
+    mm: [['M', '行', 1, 1e6, true], ['N', '列', 1, 1e6, true], ['K', '公共维', 1, 1e6, true]],
+    ew: [['元素数', '个', 1, 1e12, true], ['读入份数', '份', 1, 16, true], ['每元素运算', '次', 0.1, 1000, false]],
+    cu: [['运算量', 'GFLOP', 1e-6, 1e9, false], ['搬运量', 'MB', 1e-6, 1e9, false], null],
+  };
+  const EB = { '1': 'FP8 / INT8（1 字节）', '2': 'FP16 / BF16（2 字节）', '4': 'FP32（4 字节）' };
+  const op = (name, type, a, b, c, ms) => ({ name, type, a: String(a), b: String(b), c: c == null ? '' : String(c), ms: ms == null ? '' : String(ms) });
+  const DEFAULT = {
+    peak: '400', bw: '2', eb: '2',
+    ops: [
+      op('QKV 投影', 'mm', 8, 6144, 4096, '0.06'),
+      op('注意力输出投影', 'mm', 8, 4096, 4096, ''),
+      op('FFN 上投影 + 门', 'mm', 8, 28672, 4096, '0.15'),
+      op('FFN 下投影', 'mm', 8, 4096, 14336, ''),
+      op('SiLU × 乘', 'ew', 114688, 2, 4, ''),
+    ],
+  };
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const PRESETS = [
+    ['默认：一次出 8 个词（批量 8）', DEFAULT],
+    ['同一层，一次读 2048 个词', (function () { const s = clone(DEFAULT); s.ops = s.ops.map((o) => (o.type === 'mm' ? Object.assign(o, { a: '2048', ms: '' }) : Object.assign(o, { a: String(2048 * 14336), ms: '' }))); return s; })()],
+    ['换一张带宽 4 TB/s 的卡', Object.assign(clone(DEFAULT), { bw: '4' })],
+    ['FP32 跑同一层', (function () { const s = Object.assign(clone(DEFAULT), { eb: '4', peak: '60' }); s.ops.forEach((o) => { o.ms = ''; }); return s; })()],
+    ['归一化 + 激活链', { peak: '400', bw: '2', eb: '2', ops: [op('RMSNorm', 'ew', 16777216, 1, 5, '0.05'), op('加残差', 'ew', 16777216, 2, 1, ''), op('Softmax', 'ew', 33554432, 1, 6, ''), op('自定义：卷积', 'cu', 180, 95, '', '')] }],
+  ];
+
+  /* —— 格式 —— */
+  const group = (s) => s.replace(/^(-?\d+)/, (x) => x.replace(/\B(?=(\d{3})+(?!\d))/g, ','));
+  const f = (v, d) => { let r = (Math.round(v * Math.pow(10, d)) / Math.pow(10, d)).toFixed(d); if (/^-0(\.0+)?$/.test(r)) r = r.slice(1); return group(r); };
+  /* 三位有效数字，大数加千分位 */
+  function sig(v) {
+    if (!isFinite(v)) return '—';
+    if (v === 0) return '0';
+    const a = Math.abs(v);
+    if (a >= 1000) return f(v, 0);
+    const d = Math.max(0, 2 - Math.floor(Math.log10(a)));
+    return f(v, Math.min(d, 6));
+  }
+  function numStr(v) { return String(+(+v).toPrecision(12)); }
+  /* 秒 → 带单位的时长 */
+  function time(s) {
+    if (s >= 1) return sig(s) + ' 秒';
+    if (s >= 1e-3) return sig(s * 1e3) + ' 毫秒';
+    if (s >= 1e-6) return sig(s * 1e6) + ' 微秒';
+    return sig(s * 1e9) + ' 纳秒';
+  }
+  const us = (s) => sig(s * 1e6);
+  const pct = (x) => (x >= 0.9995 && x < 1 ? '99.9%' : f(x * 100, 1) + '%');
+  function bytesStr(q) { if (q >= 1e9) return sig(q / 1e9) + ' GB'; if (q >= 1e6) return sig(q / 1e6) + ' MB'; if (q >= 1e3) return sig(q / 1e3) + ' KB'; return sig(q) + ' 字节'; }
+  function flopStr(x) { if (x >= 1e12) return sig(x / 1e12) + ' TFLOP'; if (x >= 1e9) return sig(x / 1e9) + ' GFLOP'; if (x >= 1e6) return sig(x / 1e6) + ' MFLOP'; return sig(x) + ' 次'; }
+
+  /* —— 解析 —— */
+  const NUM = /^\d+(\.\d+)?([eE][+]?\d+)?$/;
+  function str(v) { return v == null || typeof v === 'object' ? '' : String(v).trim(); }
+  function num(t) { return parseFloat(String(t).replace(/[,，\s]/g, '')); }
+  function chk(t, lab, unit, lo, hi, int) {
+    const s = String(t).replace(/[,，\s]/g, '');
+    if (!s) return { msg: lab + '没填' };
+    if (!NUM.test(s)) return { msg: lab + (int ? '要写不带负号的整数' : '要写不带负号的数字（' + unit + '）') };
+    const v = parseFloat(s);
+    if (!(v >= lo && v <= hi)) return { msg: lab + '要在 ' + sig(lo) + '–' + sig(hi) + ' ' + unit + ' 之间' };
+    if (int && v !== Math.floor(v)) return { msg: lab + '要是整数' };
+    return { v };
+  }
+  function parse(s) {
+    const errs = [], P = {};
+    s = s && typeof s === 'object' ? s : {};
+    let r = chk(str(s.peak), '峰值算力', 'TFLOPS', 0.01, 1e5, false); if (r.msg) errs.push({ field: 'peak', msg: r.msg }); else P.peak = r.v;
+    r = chk(str(s.bw), '显存带宽', 'TB/s', 0.001, 100, false); if (r.msg) errs.push({ field: 'bw', msg: r.msg }); else P.bw = r.v;
+    const eb = str(s.eb); if (!EB[eb]) errs.push({ field: 'eb', msg: '数据类型只能选 1、2、4 字节' }); else P.eb = +eb;
+    const ops = Array.isArray(s.ops) ? s.ops : [];
+    if (!ops.length) errs.push({ field: 'ops', msg: '至少要有 1 个算子' });
+    if (ops.length > MAXOPS) errs.push({ field: 'ops', msg: '最多 ' + MAXOPS + ' 个算子' });
+    P.ops = [];
+    ops.slice(0, MAXOPS).forEach((o, i) => {
+      o = o && typeof o === 'object' ? o : {};
+      const tag = '第 ' + (i + 1) + ' 个算子';
+      const type = str(o.type), name = str(o.name).slice(0, 40) || tag;
+      if (!TYPES[type]) { errs.push({ field: 'op' + i + 'type', msg: tag + '的类型不对' }); return; }
+      const q = { name, type, v: [] }; let bad = false;
+      PARAMS[type].forEach((pp, j) => {
+        if (!pp) return;
+        const rr = chk(str(o['abc'[j]]), tag + '「' + name + '」的' + (/^[A-Za-z]+$/.test(pp[0]) ? ' ' + pp[0] + ' ' : pp[0]), pp[1], pp[2], pp[3], pp[4]);
+        if (rr.msg) { errs.push({ field: 'op' + i + 'abc'[j], msg: rr.msg }); bad = true; } else q.v[j] = rr.v;
+      });
+      const ms = str(o.ms);
+      if (ms) { const rr = chk(ms, tag + '「' + name + '」的实测耗时', '毫秒', 1e-6, 1e7, false); if (rr.msg) { errs.push({ field: 'op' + i + 'ms', msg: rr.msg }); bad = true; } else q.ms = rr.v; }
+      if (!bad) P.ops.push(q);
+    });
+    return { ok: errs.length === 0, P, errors: errs };
+  }
+
+  /* —— 算子 → 运算量与搬运量 —— */
+  function work(o, eb) {
+    const [a, b, c] = o.v;
+    if (o.type === 'mm') return { F: 2 * a * b * c, Q: (a * c + c * b + a * b) * eb };
+    if (o.type === 'ew') return { F: a * c, Q: (b + 1) * a * eb };
+    return { F: a * 1e9, Q: b * 1e6 };
+  }
+  function analyse(o, P) {
+    const ridge = P.peak / P.bw, { F, Q } = work(o, P.eb), I = F / Q;
+    const tC = F / (P.peak * 1e12), tM = Q / (P.bw * 1e12), tMin = Math.max(tC, tM);
+    const bound = I < ridge ? 'mem' : 'comp';
+    const attain = Math.min(P.peak, I * P.bw);
+    const r = { name: o.name, type: o.type, v: o.v.slice(), F, Q, I, tC, tM, tMin, bound, attain, gap: bound === 'mem' ? ridge / I : I / ridge };
+    if (o.ms != null) { const t = o.ms / 1e3; r.ms = o.ms; r.achieved = F / t / 1e12; r.eff = tMin / t; r.tooFast = t < tMin * (1 - 1e-9); }
+    if (o.type === 'mm') r.mStar = mStar(o.v[1], o.v[2], P.eb, ridge);
+    return r;
+  }
+  /* 矩阵乘到拐点的最小整数 M（null = 到不了或超出 1e6） */
+  function mStar(N, K, eb, ridge) {
+    const den = 2 * N * K - ridge * eb * (K + N);
+    if (!(den > 0)) return null;
+    let m = Math.ceil(ridge * eb * K * N / den - 1e-9);
+    if (m < 1) m = 1;
+    const ok = (x) => 2 * x * N * K / ((x * K + K * N + x * N) * eb) >= ridge;
+    while (m > 1 && ok(m - 1)) m--; /* 浮点修正：确保是最小 */
+    while (!ok(m)) m++;
+    return m > 1e6 ? null : m;
+  }
+
+  function calculate(s) {
+    const pr = parse(s);
+    if (!pr.ok) return { ok: false, errors: pr.errors };
+    const P = pr.P, ridge = P.peak / P.bw;
+    const rows = P.ops.map((o) => analyse(o, P));
+    const total = rows.reduce((x, r) => x + r.tMin, 0);
+    const memT = rows.filter((r) => r.bound === 'mem').reduce((x, r) => x + r.tMin, 0);
+    const nMem = rows.filter((r) => r.bound === 'mem').length;
+    let worst = 0; rows.forEach((r, i) => { if (r.tMin > rows[worst].tMin) worst = i; });
+    const W = rows[worst];
+    const meas = rows.filter((r) => r.ms != null);
+    const allMeas = meas.length === rows.length;
+    const totF = rows.reduce((x, r) => x + r.F, 0), totQ = rows.reduce((x, r) => x + r.Q, 0);
+    /* 全卡算力时最短耗时（拿来说「带宽拖慢了几倍」） */
+    const tAllC = rows.reduce((x, r) => x + r.tC, 0);
+    let verdict;
+    if (nMem === rows.length) verdict = 'mem';
+    else if (nMem === 0) verdict = 'comp';
+    else verdict = memT >= total / 2 ? 'mixmem' : 'mixcomp';
+    const head = { mem: '整串都卡在显存带宽：算力再强也用不上', comp: '整串都卡在算力：这张卡的算力被吃满了，加带宽没用', mixmem: '大半时间卡在带宽', mixcomp: '大半时间卡在算力' }[verdict];
+    const headline = head + '。理论最快 ' + time(total) + '，' + (nMem === rows.length ? '全部' : nMem === 0 ? '没有一个' : '其中 ' + pct(memT / total) + ' ') + '耗在卡带宽的算子上。';
+    const facts = [];
+    facts.push('拐点在每字节 ' + sig(ridge) + ' 次运算（' + sig(P.peak) + ' TFLOPS ÷ ' + sig(P.bw) + ' TB/s）：算子的计算强度低于它就卡带宽，高于它就卡算力。');
+    facts.push(rows.length + ' 个算子里 ' + nMem + ' 个卡带宽、' + (rows.length - nMem) + ' 个卡算力。');
+    facts.push('最耗时的是「' + W.name + '」，理论最短 ' + time(W.tMin) + '，占 ' + pct(W.tMin / total) + '；计算强度 ' + sig(W.I) + '，' + (W.bound === 'mem' ? '离拐点还差 ' + sig(W.gap) + ' 倍' : '是拐点的 ' + sig(W.gap) + ' 倍') + '。');
+    if (tAllC < total * 0.999) facts.push('要是带宽无限大，这串只要 ' + time(tAllC) + '，现在是它的 ' + sig(total / tAllC) + ' 倍。');
+    meas.forEach((r) => {
+      if (r.tooFast) facts.push('「' + r.name + '」实测 ' + numStr(r.ms) + ' 毫秒，比天花板算出的最短 ' + time(r.tMin) + ' 还快：检查填的数，或者实际搬运比估算少（数据在缓存里复用）。');
+      else facts.push('「' + r.name + '」实测 ' + numStr(r.ms) + ' 毫秒，只到天花板的 ' + pct(r.eff) + '（跑出 ' + sig(r.achieved) + ' TFLOPS，上限 ' + sig(r.attain) + '）。');
+    });
+    if (allMeas) { const tm = meas.reduce((x, r) => x + r.ms / 1e3, 0); facts.push('实测合计 ' + time(tm) + '，是理论最快的 ' + sig(tm / total) + ' 倍。'); }
+    return { ok: true, P, ridge, rows, total, memT, nMem, worst, verdict, headline, facts, tAllC, totF, totQ, allMeas };
+  }
+
+  /* —— 建议：每条都是改输入，点了直接重算 —— */
+  function suggestions(s, R) {
+    if (!R || !R.ok) return [];
+    const out = [], base = norm(s);
+    /* 1. 卡带宽的矩阵乘：M 提到拐点 */
+    let mi = -1; R.rows.forEach((r, i) => { if (r.type === 'mm' && r.bound === 'mem' && (mi < 0 || r.tMin > R.rows[mi].tMin)) mi = i; });
+    R.rows.forEach((r, i) => {
+      if (i !== mi) return;
+      if (r.mStar == null) { out.push({ kind: 'note', text: '「' + r.name + '」N、K 太小，M 再大也到不了拐点：只能靠少搬数据（换更小的数据类型、和前后算子合并）。' }); return; }
+      const st = clone(base); st.ops[i].a = String(r.mStar); st.ops[i].ms = '';
+      const R2 = calculate(st), r2 = R2.rows[i];
+      out.push({ kind: 'apply', key: 'm' + i, state: st, verdict: r2.bound, text: '「' + r.name + '」M 从 ' + numStr(r.v[0]) + ' 提到 ' + r.mStar + '（一次多算几行，比如加大批量），就到拐点、开始卡算力；摊到每一行的理论耗时从 ' + time(r.tMin / r.v[0]) + ' 降到 ' + time(r2.tMin / r.mStar) + '。' });
+    });
+    /* 2. 最耗时的算子卡带宽：带宽要多大它才到拐点 */
+    const W = R.rows[R.worst];
+    if (W.bound === 'mem') {
+      const need = R.P.peak / W.I;
+      if (need <= 100) {
+        const st = clone(base);
+        /* 往上取 4 位有效数字，保证取整后确实到拐点 */
+        const e = Math.pow(10, Math.floor(Math.log10(need)) - 3); let v = Math.ceil(need / e - 1e-9) * e; v = +v.toPrecision(4); if (v < need) v = +(v + e).toPrecision(4);
+        st.bw = String(v);
+        const R2 = calculate(st);
+        if (R2.ok) out.push({ kind: 'apply', key: 'bw', state: st, verdict: R2.rows[R.worst].bound, text: '只换卡不改算子：带宽要到 ' + sig(+st.bw) + ' TB/s，「' + W.name + '」才不卡带宽；整串理论耗时 ' + time(R.total) + ' → ' + time(R2.total) + '。' });
+      } else out.push({ kind: 'note', text: '「' + W.name + '」要不卡带宽，带宽得到 ' + sig(need) + ' TB/s，没有这样的卡：只能改算子本身。' });
+    }
+    /* 3. 卡带宽为主时：换更小的数据类型（算力按你填的不变，只看搬运减半） */
+    if (R.memT > R.total / 2 && R.P.eb > 1) {
+      const st = clone(base); st.eb = String(R.P.eb / 2);
+      const R2 = calculate(st);
+      out.push({ kind: 'apply', key: 'eb', state: st, verdict: R2.verdict, text: '每个数从 ' + R.P.eb + ' 字节换成 ' + (R.P.eb / 2) + ' 字节（峰值算力按你填的不变）：整串理论耗时 ' + time(R.total) + ' → ' + time(R2.total) + '。' });
+    }
+    /* 4. 卡算力为主时：带宽没用，算力翻倍 */
+    if (R.memT <= R.total / 2 && R.P.peak * 2 <= 1e5) {
+      const st = clone(base); st.peak = String(R.P.peak * 2);
+      const R2 = calculate(st);
+      out.push({ kind: 'apply', key: 'peak', state: st, verdict: R2.verdict, text: '算力翻倍到 ' + sig(R.P.peak * 2) + ' TFLOPS：整串理论耗时 ' + time(R.total) + ' → ' + time(R2.total) + '（卡带宽的部分不会变快）。' });
+    }
+    return out;
+  }
+  function norm(s) {
+    s = s && typeof s === 'object' ? s : {};
+    return { peak: str(s.peak), bw: str(s.bw), eb: str(s.eb), ops: (Array.isArray(s.ops) ? s.ops : []).map((o) => { o = o && typeof o === 'object' ? o : {}; return { name: str(o.name).slice(0, 40), type: str(o.type), a: str(o.a), b: str(o.b), c: str(o.c), ms: str(o.ms) }; }) };
+  }
+
+  /* —— 导出 —— */
+  function dims(r) { if (r.type === 'mm') return 'M ' + numStr(r.v[0]) + ' × N ' + numStr(r.v[1]) + ' × K ' + numStr(r.v[2]); if (r.type === 'ew') return numStr(r.v[0]) + ' 个 · 读 ' + numStr(r.v[1]) + ' 份 · 每个 ' + numStr(r.v[2]) + ' 次'; return numStr(r.v[0]) + ' GFLOP · ' + numStr(r.v[1]) + ' MB'; }
+  function head() { return ['算子', '类型', '规模', '运算量', '搬运量', '计算强度（次/字节）', '卡在', '速度上限（TFLOPS）', '理论最短（微秒）', '实测（微秒）', '到天花板']; }
+  function tableRows(R) {
+    return R.rows.map((r) => [r.name, TYPES[r.type], dims(r), flopStr(r.F), bytesStr(r.Q), sig(r.I), r.bound === 'mem' ? '带宽' : '算力', sig(r.attain), us(r.tMin), r.ms == null ? '—' : sig(r.ms * 1e3), r.ms == null ? '—' : r.tooFast ? '比天花板快？' : pct(r.eff)]);
+  }
+  function csvCell(x) { x = String(x); return /[",\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }
+  function hwLine(P) { return '峰值算力 ' + numStr(P.peak) + ' TFLOPS · 显存带宽 ' + numStr(P.bw) + ' TB/s · 每个数 ' + P.eb + ' 字节'; }
+  function toCSV(R, stamp) {
+    const meta = '# 算子屋顶图 导出于 ' + stamp + '（' + hwLine(R.P) + '；默认为虚构示例，不代表任何真实芯片或模型；搬运量按每块数据进出一次估算）';
+    return '\ufeff' + [meta].concat([head()].concat(tableRows(R)).map((r) => r.map(csvCell).join(','))).join('\n') + '\n';
+  }
+  function toMD(R, stamp, sgs) {
+    const L = ['# 算子屋顶图', '', '导出于 ' + stamp + '。默认数据是虚构示例，不代表任何真实芯片或模型。', '', hwLine(R.P), '', '**' + R.headline + '**', ''];
+    R.facts.forEach((x) => L.push('- ' + x));
+    L.push('', '| ' + head().join(' | ') + ' |', '|' + head().map(() => '---').join('|') + '|');
+    tableRows(R).forEach((r) => L.push('| ' + r.map((c) => String(c).replace(/\|/g, '\\|')).join(' | ') + ' |'));
+    if (sgs && sgs.length) { L.push('', '## 处方'); sgs.forEach((x) => L.push('- ' + x.text)); }
+    L.push('', '算法：屋顶线模型。计算强度 = 运算量 ÷ 搬运量；拐点 = 峰值算力 ÷ 带宽；速度上限 = min(峰值算力, 计算强度 × 带宽)；理论最短耗时 = max(运算量 ÷ 峰值算力, 搬运量 ÷ 带宽)。矩阵乘运算量 2MNK、搬运量 (MK+KN+MN)×字节；逐元素运算量 元素数×每元素运算、搬运量 (读入份数+1)×元素数×字节。搬运量按每块数据只进出显存一次，是下限；不含缓存命中、启动开销、多卡通信。');
+    return L.join('\n') + '\n';
+  }
+  function toJSON(s, R, stamp) {
+    const o = { app: '算子屋顶图', exported_at: stamp, input: norm(s) };
+    if (R && R.ok) o.result = { headline: R.headline, verdict: R.verdict, ridge_flop_per_byte: +R.ridge.toPrecision(10), total_min_seconds: +R.total.toPrecision(10), memory_bound_share: +(R.memT / R.total).toFixed(6),
+      ops: R.rows.map((r) => ({ name: r.name, intensity: +r.I.toPrecision(8), bound: r.bound, min_seconds: +r.tMin.toPrecision(8), efficiency: r.eff == null ? null : +r.eff.toFixed(6), m_to_ridge: r.mStar === undefined ? undefined : r.mStar })) };
+    return JSON.stringify(o, null, 2);
+  }
+
+  const API = { MAXOPS, TYPES, PARAMS, EB, DEFAULT, PRESETS, parse, work, analyse, mStar, calculate, suggestions, norm, head, tableRows, toCSV, toMD, toJSON, hwLine, dims, f, sig, numStr, time, us, pct, bytesStr, flopStr, group, clone };
+  if (typeof module !== 'undefined' && module.exports) module.exports = API;
+  else root.AppCore = API;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+  </script>
+  <script>
+/* 算子屋顶图 · 界面层 */
+(function () {
+  'use strict';
+  const C = window.AppCore;
+  const KEY = 'operator-roofline:v1';
+  const NAME = '算子屋顶图';
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const COL = { mem: '#b5522b', comp: '#2b6cb5' };
+  const STAMP = { mem: '卡带宽', mixmem: '大半卡带宽', comp: '卡算力', mixcomp: '大半卡算力' };
+  let state = C.clone(C.DEFAULT);
+  let last = null, lastSg = [];
+
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* 隐私模式忽略 */ } }
+  function load() {
+    try {
+      const o = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (!o || typeof o !== 'object' || Array.isArray(o) || !Array.isArray(o.ops)) return null;
+      for (const k of ['peak', 'bw', 'eb']) if (o[k] != null && typeof o[k] === 'object') return null;
+      const s = C.norm(o);
+      if (!s.ops.length || s.ops.length > C.MAXOPS) return null;
+      for (const k of ['peak', 'bw']) s[k] = s[k].slice(0, 30);
+      s.ops.forEach((x) => ['a', 'b', 'c', 'ms'].forEach((k) => { x[k] = x[k].slice(0, 30); }));
+      return s;
+    } catch (e) { return null; }
+  }
+
+  function opRow(o, i) {
+    const P = C.PARAMS[o.type] || C.PARAMS.mm;
+    const types = Object.keys(C.TYPES).map((t) => '<option value="' + t + '"' + (t === o.type ? ' selected' : '') + '>' + C.TYPES[t] + '</option>').join('');
+    const cell = (j) => { const p = P[j]; if (!p) return '<div></div>'; const id = 'op' + i + 'abc'[j]; return '<div><label for="' + id + '">' + p[0] + '（' + p[1] + '）</label><input id="' + id + '" data-i="' + i + '" data-k="' + 'abc'[j] + '" inputmode="decimal" value="' + esc(o['abc'[j]]) + '"></div>'; };
+    return '<div class="op" data-row="' + i + '">' +
+      '<div><label for="op' + i + 'name">名字</label><input id="op' + i + 'name" data-i="' + i + '" data-k="name" maxlength="40" value="' + esc(o.name) + '"></div>' +
+      '<div><label for="op' + i + 'type">类型</label><select id="op' + i + 'type" data-i="' + i + '" data-k="type">' + types + '</select></div>' +
+      cell(0) + cell(1) + cell(2) +
+      '<div><label for="op' + i + 'ms">实测（毫秒，可空）</label><input id="op' + i + 'ms" data-i="' + i + '" data-k="ms" inputmode="decimal" value="' + esc(o.ms) + '"></div>' +
+      '<button type="button" class="x" data-del="' + i + '" title="删掉这个算子"' + (state.ops.length <= 1 ? ' disabled' : '') + '>删</button></div>';
+  }
+  function fill() {
+    $('peak').value = state.peak; $('bw').value = state.bw; $('eb').value = state.eb;
+    $('ops').innerHTML = state.ops.map(opRow).join('');
+    $('addOp').disabled = state.ops.length >= C.MAXOPS;
+    $('opCount').textContent = state.ops.length + ' / ' + C.MAXOPS + ' 个';
+  }
+
+  /* 屋顶图：对数坐标 */
+  function lg(x) { return Math.log10(x); }
+  function geom(R, W, H, L, Rt, T, B) {
+    const P = R.P, xs = R.rows.map((r) => r.I).concat([R.ridge]);
+    const ys = R.rows.map((r) => r.attain).concat(R.rows.filter((r) => r.achieved).map((r) => r.achieved)).concat([P.peak]);
+    let x0 = Math.floor(lg(Math.min.apply(null, xs)) - 0.3), x1 = Math.ceil(lg(Math.max.apply(null, xs)) + 0.3);
+    let y1 = Math.ceil(lg(P.peak) + 0.15), y0 = Math.floor(lg(Math.min.apply(null, ys)) - 0.3);
+    if (x1 - x0 < 2) x1 = x0 + 2; if (y1 - y0 < 2) y0 = y1 - 2;
+    const w = W - L - Rt, h = H - T - B;
+    return { x: (v) => L + (lg(v) - x0) / (x1 - x0) * w, y: (v) => T + h - (lg(v) - y0) / (y1 - y0) * h, x0, x1, y0, y1, w, h };
+  }
+  const tick = (e) => (e >= 0 && e <= 4 ? String(Math.pow(10, e)).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : e < 0 && e >= -3 ? String(+Math.pow(10, e).toFixed(-e)) : '10^' + e);
+  /* 屏幕上挨得太近的点并成一组，标签写「1、2、3」，免得叠在一起看不清 */
+  function clusters(R, X, Y, px) {
+    const out = [];
+    R.rows.forEach((r, i) => {
+      const x = X(r.I), y = Y(r.attain);
+      const c = out.find((k) => Math.hypot(k.x - x, k.y - y) < px && R.rows[k.ids[0]].bound === r.bound);
+      if (c) c.ids.push(i); else out.push({ x, y, ids: [i] });
+    });
+    return out;
+  }
+  function chartSvg(R) {
+    const P = R.P, narrow = window.innerWidth < 760, W = narrow ? 480 : 960, H = narrow ? 360 : 380, L = narrow ? 52 : 60, Rt = 16, T = 22, B = 42;
+    const G = geom(R, W, H, L, Rt, T, B);
+    let g = '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="' + (narrow ? 14 : 13) + '">';
+    for (let e = G.x0; e <= G.x1; e++) g += '<line x1="' + G.x(Math.pow(10, e)).toFixed(1) + '" x2="' + G.x(Math.pow(10, e)).toFixed(1) + '" y1="' + T + '" y2="' + (T + G.h) + '" stroke="#edf0f3"/><text x="' + G.x(Math.pow(10, e)).toFixed(1) + '" y="' + (T + G.h + 17) + '" text-anchor="middle" fill="#6b7785">' + tick(e) + '</text>';
+    for (let e = G.y0; e <= G.y1; e++) g += '<line x1="' + L + '" x2="' + (W - Rt) + '" y1="' + G.y(Math.pow(10, e)).toFixed(1) + '" y2="' + G.y(Math.pow(10, e)).toFixed(1) + '" stroke="#edf0f3"/><text x="' + (L - 6) + '" y="' + (G.y(Math.pow(10, e)) + 4).toFixed(1) + '" text-anchor="end" fill="#6b7785">' + tick(e) + '</text>';
+    g += '<text x="' + (W - Rt) + '" y="' + (H - 4) + '" text-anchor="end" fill="#4a5563">计算强度（次/字节）→</text><text x="4" y="13" fill="#4a5563">速度（TFLOPS）</text>';
+    /* 屋顶 */
+    const xa = Math.pow(10, G.x0), xb = Math.pow(10, G.x1), ya = Math.max(xa * P.bw, Math.pow(10, G.y0));
+    const xs = ya / P.bw;
+    g += '<polyline fill="none" stroke="#1b2430" stroke-width="3" points="' + G.x(xs).toFixed(1) + ',' + G.y(ya).toFixed(1) + ' ' + G.x(R.ridge).toFixed(1) + ',' + G.y(P.peak).toFixed(1) + ' ' + G.x(xb).toFixed(1) + ',' + G.y(P.peak).toFixed(1) + '"/>';
+    g += '<line x1="' + G.x(R.ridge).toFixed(1) + '" x2="' + G.x(R.ridge).toFixed(1) + '" y1="' + G.y(P.peak).toFixed(1) + '" y2="' + (T + G.h) + '" stroke="#1b2430" stroke-dasharray="4 4"/>';
+    const rx = G.x(R.ridge), lab = '拐点 ' + C.sig(R.ridge), right = rx > W * 0.7;
+    g += '<text x="' + (rx + (right ? -6 : 6)).toFixed(1) + '" y="' + (G.y(P.peak) - 7).toFixed(1) + '" text-anchor="' + (right ? 'end' : 'start') + '" fill="#1b2430" font-weight="600">' + lab + '</text>';
+    R.rows.forEach((r, i) => {
+      const cx = G.x(r.I);
+      if (r.achieved) g += '<line x1="' + cx.toFixed(1) + '" x2="' + cx.toFixed(1) + '" y1="' + G.y(r.attain).toFixed(1) + '" y2="' + G.y(r.achieved).toFixed(1) + '" stroke="' + COL[r.bound] + '" stroke-dasharray="3 3"/><circle cx="' + cx.toFixed(1) + '" cy="' + G.y(r.achieved).toFixed(1) + '" r="5" fill="#fff" stroke="#1b2430" stroke-width="2" data-meas="' + i + '"/>';
+    });
+    clusters(R, G.x, G.y, 24).forEach((c) => {
+      g += '<circle cx="' + c.x.toFixed(1) + '" cy="' + c.y.toFixed(1) + '" r="' + (c.ids.includes(R.worst) ? 9 : 7) + '" fill="' + COL[R.rows[c.ids[0]].bound] + '" stroke="#fff" stroke-width="1.5" data-op="' + c.ids.join(',') + '"/>';
+      const lab = c.ids.map((i) => i + 1).join('、'), right = c.x > W * 0.75;
+      const below = R.rows[c.ids[0]].bound === 'comp';
+      g += '<text x="' + (c.x + (below ? 0 : right ? -12 : 12)).toFixed(1) + '" y="' + (c.y + (below ? 24 : -8)).toFixed(1) + '" text-anchor="' + (below ? 'middle' : right ? 'end' : 'start') + '" fill="#1b2430" font-weight="700" paint-order="stroke" stroke="#fff" stroke-width="3">' + lab + '</text>';
+    });
+    return g + '</svg>';
+  }
+  function table(R) {
+    const hd = C.head();
+    const wide = [1, 2, 3, 4, 7, 9]; /* 窄屏隐藏的列 */
+    let h = '<tr>' + hd.map((x, j) => '<th' + (wide.includes(j) ? ' class="wide"' : '') + '>' + esc(x) + '</th>').join('') + '<th>占耗时</th></tr>';
+    C.tableRows(R).forEach((row, i) => {
+      const r = R.rows[i], share = r.tMin / R.total;
+      h += '<tr>' + row.map((c, j) => '<td' + (j === 6 ? ' class="' + r.bound + '"' : wide.includes(j) ? ' class="wide"' : '') + '>' + (j === 0 ? (i + 1) + '. ' : '') + esc(c) + '</td>').join('') +
+        '<td><div class="bar" title="' + C.pct(share) + '"><i style="width:' + (share * 100).toFixed(2) + '%;background:' + COL[r.bound] + '"></i></div></td></tr>';
+    });
+    return h;
+  }
+  function showErrors(errs) {
+    const e = $('error');
+    document.querySelectorAll('.bad').forEach((x) => x.classList.remove('bad'));
+    errs.forEach((x) => { const el = $(x.field); if (el) el.classList.add('bad'); });
+    if (!errs.length) { e.style.display = 'none'; e.textContent = ''; return; }
+    e.style.display = 'block';
+    e.textContent = errs.slice(0, 4).map((x) => x.msg).join('；') + (errs.length > 4 ? '；还有 ' + (errs.length - 4) + ' 处' : '');
+  }
+  function update() {
+    save();
+    const R = C.calculate(state);
+    last = R;
+    if (!R.ok) { showErrors(R.errors); $('out').style.display = 'none'; lastSg = []; return; }
+    showErrors([]);
+    $('out').style.display = '';
+    $('stamp').textContent = STAMP[R.verdict]; $('stamp').className = 'stamp ' + R.verdict;
+    $('big').textContent = R.headline;
+    $('facts').innerHTML = R.facts.map((f) => '<li>' + esc(f) + '</li>').join('');
+    $('chart').innerHTML = chartSvg(R);
+    $('tbl').innerHTML = table(R);
+    lastSg = C.suggestions(state, R);
+    $('sugCard').style.display = lastSg.length ? '' : 'none';
+    $('sugs').innerHTML = lastSg.map((s, i) => '<div class="sug"><span>' + esc(s.text) + '</span>' + (s.kind === 'apply' ? '<button type="button" data-sg="' + i + '">照这样改</button>' : '') + '</div>').join('');
+  }
+
+  /* —— 导出 —— */
+  function stamp() { const d = new Date(), p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); }
+  function dl(name, blob) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  function wrap(ctx, text, maxW, maxLines) {
+    const out = []; let line = '';
+    for (const ch of String(text)) {
+      if (ctx.measureText(line + ch).width > maxW && line) {
+        let carry = ch;
+        const m = /[0-9][0-9.,%]*$/.exec(line);
+        if (m && /[0-9.,%]/.test(ch) && m[0].length < line.length) { carry = m[0] + ch; line = line.slice(0, -m[0].length); }
+        else if (/[、，。：；）」！？,.)%]/.test(ch)) { const t = m && m[0].length < line.length ? m[0] : line.slice(-1); carry = t + ch; line = line.slice(0, -t.length); }
+        out.push(line); line = carry;
+        if (out.length === maxLines) { line = ''; out[out.length - 1] = out[out.length - 1].replace(/.$/, '…'); break; }
+      } else line += ch;
+    }
+    if (line && out.length < maxLines) out.push(line);
+    return out;
+  }
+  function card(R) {
+    const W = 1080, H = 1350, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const g = cv.getContext('2d'), P = R.P, F = '"PingFang SC","Microsoft YaHei",sans-serif';
+    g.fillStyle = '#eef1f4'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#23415f'; g.fillRect(0, 0, W, 200);
+    g.fillStyle = '#fff'; g.font = '700 54px ' + F; g.fillText(NAME, 64, 92);
+    g.font = '26px ' + F; g.fillStyle = '#c9d6e3';
+    wrap(g, C.hwLine(P), W - 128, 1).forEach((l) => g.fillText(l, 64, 150));
+    let y = 270;
+    const sc = R.verdict === 'mem' || R.verdict === 'mixmem' ? COL.mem : COL.comp;
+    g.fillStyle = sc; g.font = '600 26px ' + F; const sw = g.measureText(STAMP[R.verdict]).width + 32;
+    g.beginPath(); g.roundRect ? g.roundRect(64, y - 34, sw, 46, 23) : g.rect(64, y - 34, sw, 46); g.fill();
+    g.fillStyle = '#fff'; g.fillText(STAMP[R.verdict], 80, y - 2); y += 56;
+    g.fillStyle = '#1b2430'; g.font = '600 34px ' + F;
+    const hl = wrap(g, R.headline, W - 128, 3); hl.forEach((l, i) => g.fillText(l, 64, y + i * 48)); y += hl.length * 48 + 6;
+    /* 图 */
+    const gw = W - 128, gh = 420, gx = 64, gy = y;
+    g.fillStyle = '#fff'; g.fillRect(gx, gy, gw, gh);
+    const G = geom(R, gw, gh, 70, 20, 24, 44), X = (v) => gx + G.x(v), Y = (v) => gy + G.y(v);
+    g.font = '20px ' + F; g.fillStyle = '#6b7785'; g.strokeStyle = '#edf0f3'; g.lineWidth = 1;
+    g.textAlign = 'center';
+    for (let e = G.x0; e <= G.x1; e++) { const v = Math.pow(10, e); g.beginPath(); g.moveTo(X(v), gy + 24); g.lineTo(X(v), gy + gh - 44); g.stroke(); g.fillText(tick(e), X(v), gy + gh - 16); }
+    g.textAlign = 'right';
+    for (let e = G.y0; e <= G.y1; e++) { const v = Math.pow(10, e); g.beginPath(); g.moveTo(gx + 70, Y(v)); g.lineTo(gx + gw - 20, Y(v)); g.stroke(); g.fillText(tick(e), gx + 62, Y(v) + 7); }
+    g.textAlign = 'left';
+    const xa = Math.pow(10, G.x0), xb = Math.pow(10, G.x1), ya = Math.max(xa * P.bw, Math.pow(10, G.y0));
+    g.strokeStyle = '#1b2430'; g.lineWidth = 5; g.beginPath(); g.moveTo(X(ya / P.bw), Y(ya)); g.lineTo(X(R.ridge), Y(P.peak)); g.lineTo(X(xb), Y(P.peak)); g.stroke();
+    clusters(R, (v) => X(v), (v) => Y(v), 36).forEach((c) => {
+      g.fillStyle = COL[R.rows[c.ids[0]].bound]; g.beginPath(); g.arc(c.x, c.y, c.ids.includes(R.worst) ? 15 : 12, 0, Math.PI * 2); g.fill();
+      const right = c.x > gx + gw * 0.75, below = R.rows[c.ids[0]].bound === 'comp'; g.font = '700 20px ' + F; g.textAlign = below ? 'center' : right ? 'right' : 'left';
+      g.lineWidth = 5; g.strokeStyle = '#fff'; const t = c.ids.map((i) => i + 1).join('、'), tx = c.x + (below ? 0 : right ? -20 : 20), ty = c.y + (below ? 40 : -12);
+      g.strokeText(t, tx, ty); g.fillStyle = '#1b2430'; g.fillText(t, tx, ty); g.textAlign = 'left';
+    });
+    g.fillStyle = '#1b2430'; g.font = '600 20px ' + F; const rl = '拐点 ' + C.sig(R.ridge), rgt = X(R.ridge) > gx + gw * 0.7;
+    g.textAlign = rgt ? 'right' : 'left'; g.fillText(rl, X(R.ridge) + (rgt ? -8 : 8), Y(P.peak) - 10); g.textAlign = 'left';
+    y = gy + gh + 46;
+    /* 逐个 */
+    g.font = '23px ' + F;
+    R.rows.slice(0, 6).forEach((r, i) => {
+      g.fillStyle = COL[r.bound]; g.fillText((i + 1) + '', 64, y);
+      g.fillStyle = '#1b2430'; const nm = wrap(g, r.name, 420, 1)[0] || '';
+      g.fillText(nm, 100, y);
+      g.fillStyle = COL[r.bound]; g.fillText(r.bound === 'mem' ? '卡带宽' : '卡算力', 540, y);
+      g.fillStyle = '#4a5563'; g.fillText(C.time(r.tMin) + ' · ' + C.pct(r.tMin / R.total), 680, y);
+      y += 38;
+    });
+    if (R.rows.length > 6) { g.fillStyle = '#6b7785'; g.fillText('…另有 ' + (R.rows.length - 6) + ' 个，见 CSV', 100, y); y += 38; }
+    const sg = lastSg.filter((x) => x.kind === 'apply').slice(0, 2);
+    if (sg.length && y < H - 220) {
+      y += 10; g.fillStyle = '#1b2430'; g.font = '600 24px ' + F; g.fillText('处方', 64, y); g.font = '22px ' + F; g.fillStyle = '#333';
+      for (const x of sg) for (const l of wrap(g, '· ' + x.text, W - 128, 2)) { if (y > H - 130) break; y += 34; g.fillText(l, 64, y); }
+    }
+    g.fillStyle = '#6b7785'; g.font = '20px ' + F;
+    wrap(g, '屋顶线估算的是天花板：搬运量按每块数据进出显存一次算，不含缓存、启动开销与多卡通信；默认例子虚构，不代表任何真实芯片或模型。', W - 128, 2).forEach((l, i) => g.fillText(l, 64, H - 74 + i * 28));
+    return cv;
+  }
+
+  function bind() {
+    $('eb').innerHTML = Object.keys(C.EB).map((k) => '<option value="' + k + '">' + C.EB[k] + '</option>').join('');
+    ['peak', 'bw'].forEach((k) => $(k).addEventListener('input', () => { state[k] = $(k).value; update(); }));
+    $('eb').addEventListener('change', () => { state.eb = $('eb').value; update(); });
+    $('ops').addEventListener('input', (e) => { const t = e.target, i = t.getAttribute('data-i'), k = t.getAttribute('data-k'); if (i == null || k === 'type') return; state.ops[+i][k] = t.value; update(); });
+    $('ops').addEventListener('change', (e) => {
+      const t = e.target; if (t.getAttribute('data-k') !== 'type') return;
+      const o = state.ops[+t.getAttribute('data-i')]; o.type = t.value;
+      const dflt = { mm: ['8', '4096', '4096'], ew: ['1000000', '1', '1'], cu: ['1', '1', ''] }[t.value]; o.a = dflt[0]; o.b = dflt[1]; o.c = dflt[2];
+      fill(); update();
+    });
+    $('ops').addEventListener('click', (e) => { const b = e.target.closest('button[data-del]'); if (!b || state.ops.length <= 1) return; state.ops.splice(+b.getAttribute('data-del'), 1); fill(); update(); });
+    $('addOp').addEventListener('click', () => { if (state.ops.length >= C.MAXOPS) return; state.ops.push({ name: '新算子', type: 'mm', a: '8', b: '4096', c: '4096', ms: '' }); fill(); update(); });
+    $('sugs').addEventListener('click', (e) => { const b = e.target.closest('button[data-sg]'); if (!b) return; const s = lastSg[+b.getAttribute('data-sg')]; if (!s || !s.state) return; state = C.clone(s.state); fill(); update(); });
+    $('presets').innerHTML = C.PRESETS.map((p, i) => '<button type="button" class="ghost" data-pre="' + i + '">' + esc(p[0]) + '</button>').join('');
+    $('presets').addEventListener('click', (e) => { const b = e.target.closest('button[data-pre]'); if (!b) return; state = C.clone(C.PRESETS[+b.getAttribute('data-pre')][1]); fill(); update(); });
+    $('reset').addEventListener('click', () => { state = C.clone(C.DEFAULT); fill(); update(); });
+    $('dlPNG').addEventListener('click', () => { if (!last || !last.ok) return; card(last).toBlob((b) => dl(NAME + '-1080x1350.png', b), 'image/png'); });
+    $('dlCSV').addEventListener('click', () => { if (!last || !last.ok) return; dl(NAME + '.csv', new Blob([C.toCSV(last, stamp())], { type: 'text/csv;charset=utf-8' })); });
+    $('dlMD').addEventListener('click', () => { if (!last || !last.ok) return; dl(NAME + '.md', new Blob([C.toMD(last, stamp(), lastSg)], { type: 'text/markdown;charset=utf-8' })); });
+    $('dlJSON').addEventListener('click', () => { dl(NAME + '-备份.json', new Blob([C.toJSON(state, last, stamp())], { type: 'application/json' })); });
+  }
+  window.__ex = { state: () => C.clone(state), DEFAULT: C.DEFAULT, presets: C.PRESETS };
+  const saved = load();
+  if (saved) state = saved;
+  bind(); fill(); update();
+  let lastNarrow = window.innerWidth < 760;
+  window.addEventListener('resize', () => { const n = window.innerWidth < 760; if (n !== lastNarrow && last && last.ok) { lastNarrow = n; $('chart').innerHTML = chartSvg(last); } });
+})();
+
+  </script>
+</body>
+</html>
